@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Кроссворд</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    body { font-family: sans-serif; padding: 15px; background: #f0f0f0; margin: 0; }
+    #crossword-container { display: inline-block; margin-top: 15px; }
+    .grid { display: grid; gap: 2px; }
+    .cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+    .cell.black { background: #333; }
+    .cell input { width: 38px; height: 38px; text-align: center; border: 1px solid #333; font-size: 18px; font-weight: bold; text-transform: uppercase; padding: 0; }
+    .cell input:focus { background: #fffde0; outline: none; }
+    #clues { margin-top: 15px; font-size: 15px; }
+    .clue { margin: 5px 0; }
+    #check-btn { margin-top: 15px; padding: 10px 20px; font-size: 16px; }
+    #status { margin-top: 10px; font-weight: bold; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <h1>Кроссворд</h1>
+    <div id="crossword-container"></div>
+    <div id="clues"></div>
+    <button id="check-btn">Проверить</button>
+    <p id="status"></p>
+  </div>
+
+  <script>
+    // ВСТАВЬТЕ СЮДА ВАШ URL, ЗАКАНЧИВАЮЩИЙСЯ НА /exec
+    const API_URL = 'https://script.google.com/macros/s/AKfycbzWu7rqzktAYaBFIr-T0P5-UuIMXkviW_dWb0Nj29ss6P1EYxPTjXJ4-ql7AuAEhCrSjg/exec';
+    
+    let currentPuzzle = null;
+
+    async function init() {
+      if (window.Telegram && window.Telegram.WebApp) {
+        window.Telegram.WebApp.ready();
+        window.Telegram.WebApp.expand();
+      }
+      try {
+        const response = await fetch(API_URL);
+        const puzzles = await response.json();
+        if (!puzzles.length) {
+          document.getElementById('status').textContent = 'Нет кроссвордов.';
+          return;
+        }
+        currentPuzzle = puzzles[0];
+        renderGrid(currentPuzzle.grid);
+        renderClues(currentPuzzle.clues);
+      } catch (err) {
+        console.error(err);
+        document.getElementById('status').textContent = 'Ошибка загрузки данных.';
+      }
+    }
+
+    function renderGrid(gridData) {
+      const container = document.getElementById('crossword-container');
+      container.innerHTML = '';
+      const grid = document.createElement('div');
+      grid.className = 'grid';
+      grid.style.gridTemplateColumns = `repeat(${gridData.cols}, 40px)`;
+
+      gridData.cells.forEach((row, r) => {
+        row.forEach((cellValue, c) => {
+          const cell = document.createElement('div');
+          if (cellValue === 0) {
+            cell.className = 'cell black';
+          } else {
+            const input = document.createElement('input');
+            input.type = 'text';
+            input.maxLength = 1;
+            input.dataset.row = r;
+            input.dataset.col = c;
+            input.addEventListener('input', e => {
+              e.target.value = e.target.value.toUpperCase();
+            });
+            cell.appendChild(input);
+          }
+          grid.appendChild(cell);
+        });
+      });
+      container.appendChild(grid);
+    }
+
+    function renderClues(clues) {
+      const cluesDiv = document.getElementById('clues');
+      cluesDiv.innerHTML = '';
+      if (clues.across && clues.across.length) {
+        const h = document.createElement('div');
+        h.innerHTML = '<strong>По горизонтали:</strong>';
+        cluesDiv.appendChild(h);
+        clues.across.forEach(c => {
+          const d = document.createElement('div');
+          d.className = 'clue';
+          d.textContent = `${c.num}. ${c.clue}`;
+          cluesDiv.appendChild(d);
+        });
+      }
+      if (clues.down && clues.down.length) {
+        const h = document.createElement('div');
+        h.innerHTML = '<strong>По вертикали:</strong>';
+        cluesDiv.appendChild(h);
+        clues.down.forEach(c => {
+          const d = document.createElement('div');
+          d.className = 'clue';
+          d.textContent = `${c.num}. ${c.clue}`;
+          cluesDiv.appendChild(d);
+        });
+      }
+    }
+
+    function collectAnswers() {
+      const answers = {};
+      document.querySelectorAll('#crossword-container input').forEach(i => {
+        if (i.value) answers[`${i.dataset.row}-${i.dataset.col}`] = i.value.toUpperCase();
+      });
+      return answers;
+    }
+
+    document.getElementById('check-btn').addEventListener('click', () => {
+      if (!currentPuzzle) return;
+
+      const answers = collectAnswers();
+      const solution = {};
+      currentPuzzle.clues.across.forEach(c => {
+        for (let i = 0; i < c.answer.length; i++) {
+          solution[`${c.row}-${c.col + i}`] = c.answer[i];
+        }
+      });
+      currentPuzzle.clues.down.forEach(c => {
+        for (let i = 0; i < c.answer.length; i++) {
+          solution[`${c.row + i}-${c.col}`] = c.answer[i];
+        }
+      });
+
+      const total = Object.keys(solution).length;
+      let correct = 0;
+      for (const key in solution) {
+        if (answers[key] === solution[key]) correct++;
+      }
+
+      document.getElementById('status').textContent = `Правильно: ${correct} из ${total}`;
+
+      if (correct === total) {
+        const userId = window.Telegram?.WebApp?.initDataUnsafe?.user?.id || 'guest';
+        fetch(API_URL, {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: userId,
+            puzzle_id: currentPuzzle.id,
+            result: 'solved',
+            answers
+          }),
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+        })
+        .then(r => r.json())
+        .then(console.log)
+        .catch(console.error);
+      }
+    });
+
+    init();
+  </script>
+</body>
+</html>
