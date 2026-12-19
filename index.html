@@ -2,26 +2,85 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>Кроссворд</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
-    body { font-family: sans-serif; padding: 15px; background: #f0f0f0; margin: 0; }
-    #crossword-container { display: inline-block; margin-top: 15px; }
-    .grid { display: grid; gap: 2px; }
-    .cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
-    .cell.black { background: #333; }
-    .cell input { width: 38px; height: 38px; text-align: center; border: 1px solid #333; font-size: 18px; font-weight: bold; text-transform: uppercase; padding: 0; }
-    .cell input:focus { background: #fffde0; outline: none; }
-    #clues { margin-top: 15px; font-size: 15px; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: sans-serif;
+      padding: 15px;
+      background: #f0f0f0;
+      color: #000;
+      margin: 0;
+    }
+    #crossword-container {
+      display: inline-block;
+      margin-top: 15px;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+    .grid {
+      display: grid;
+      gap: 2px;
+      width: max-content;
+    }
+    .cell {
+      width: 42px;
+      height: 42px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .cell.black {
+      background: #333;
+    }
+    .cell input {
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 1px solid #333;
+      background: #fff;
+      color: #000;
+      text-align: center;
+      font-size: 18px;
+      font-weight: bold;
+      text-transform: uppercase;
+      border-radius: 0;
+      outline: none;
+    }
+    .cell input:focus {
+      background: #fffde0;
+    }
+    #clues {
+      margin-top: 15px;
+      font-size: 15px;
+    }
     .clue { margin: 5px 0; }
-    #check-btn { margin-top: 15px; padding: 10px 20px; font-size: 16px; }
-    #status { margin-top: 10px; font-weight: bold; }
+    #check-btn {
+      margin-top: 15px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+    #status {
+      margin-top: 10px;
+      font-weight: bold;
+    }
+    .hint {
+      font-size: 13px;
+      color: #555;
+      margin-top: 5px;
+    }
   </style>
 </head>
 <body>
   <div id="app">
     <h1>Кроссворд</h1>
+    <p class="hint">Вводите буквы по одной — курсор сам перейдёт дальше.</p>
     <div id="crossword-container"></div>
     <div id="clues"></div>
     <button id="check-btn">Проверить</button>
@@ -30,8 +89,8 @@
 
   <script>
     // ВСТАВЬТЕ СЮДА ВАШ URL, ЗАКАНЧИВАЮЩИЙСЯ НА /exec
-    const API_URL = 'https://script.google.com/macros/s/AKfycbzWu7rqzktAYaBFIr-T0P5-UuIMXkviW_dWb0Nj29ss6P1EYxPTjXJ4-ql7AuAEhCrSjg/exec';
-    
+    const API_URL = 'ВСТАВЬТЕ_СЮДА_ССЫЛКУ_ИЗ_APPS_SCRIPT';
+
     let currentPuzzle = null;
 
     async function init() {
@@ -60,7 +119,7 @@
       container.innerHTML = '';
       const grid = document.createElement('div');
       grid.className = 'grid';
-      grid.style.gridTemplateColumns = `repeat(${gridData.cols}, 40px)`;
+      grid.style.gridTemplateColumns = `repeat(${gridData.cols}, 42px)`;
 
       gridData.cells.forEach((row, r) => {
         row.forEach((cellValue, c) => {
@@ -71,17 +130,42 @@
             const input = document.createElement('input');
             input.type = 'text';
             input.maxLength = 1;
+            input.autocomplete = 'off';
             input.dataset.row = r;
             input.dataset.col = c;
-            input.addEventListener('input', e => {
-              e.target.value = e.target.value.toUpperCase();
+
+            input.addEventListener('input', (e) => {
+              // Оставляем только одну букву (кириллица или латиница)
+              const cleaned = e.target.value.toUpperCase().replace(/[^А-ЯЁA-Z]/g, '');
+              e.target.value = cleaned.slice(-1);
+              if (e.target.value) {
+                moveFocus(r, c);
+              }
             });
+
             cell.appendChild(input);
           }
           grid.appendChild(cell);
         });
       });
       container.appendChild(grid);
+    }
+
+    function moveFocus(row, col) {
+      // 1. Пробуем перейти вправо по строке
+      let next = document.querySelector(`input[data-row="${row}"][data-col="${col + 1}"]`);
+      if (next) { next.focus(); return; }
+
+      // 2. Если справа пусто — пробуем вниз по столбцу
+      next = document.querySelector(`input[data-row="${row + 1}"][data-col="${col}"]`);
+      if (next) { next.focus(); return; }
+
+      // 3. Иначе — просто следующее поле по порядку
+      const all = Array.from(document.querySelectorAll('#crossword-container input'));
+      const idx = all.findIndex(el => +el.dataset.row === row && +el.dataset.col === col);
+      if (idx >= 0 && idx + 1 < all.length) {
+        all[idx + 1].focus();
+      }
     }
 
     function renderClues(clues) {
@@ -124,12 +208,15 @@
 
       const answers = collectAnswers();
       const solution = {};
-      currentPuzzle.clues.across.forEach(c => {
+      const across = currentPuzzle.clues.across || [];
+      const down = currentPuzzle.clues.down || [];
+
+      across.forEach(c => {
         for (let i = 0; i < c.answer.length; i++) {
           solution[`${c.row}-${c.col + i}`] = c.answer[i];
         }
       });
-      currentPuzzle.clues.down.forEach(c => {
+      down.forEach(c => {
         for (let i = 0; i < c.answer.length; i++) {
           solution[`${c.row + i}-${c.col}`] = c.answer[i];
         }
